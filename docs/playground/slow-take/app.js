@@ -57,6 +57,17 @@ async function load(make,label,ready){
   $('fileInfo').textContent=label+' · '+time(audio.duration);say('伴奏已就绪。可先试听，也可以直接录。');ready?.();refreshMelody();
  }catch(e){say('没能打开伴奏。'+err(e),true);}finally{state('idle');}
 }
+async function importAudioLink(){
+ const raw=$('audioUrl').value;let url;
+ try{url=StudioAudioLink.parse(raw);}catch(e){say(err(e),true);return;}
+ await load(async()=>{
+  const bytes=await StudioAudioLink.read(url.href);
+  let audio;try{audio=await ctx.decodeAudioData(bytes);}catch{throw Error('浏览器无法解码这个音频；请试 MP3、WAV 或 M4A 直链。');}
+  $('file').value='';return audio;
+ },'在线音频 · '+url.hostname);
+}
+$('urlLoad').onclick=importAudioLink;
+$('audioUrl').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(mode==='idle')importAudioLink();}};
 $('file').onchange=()=>{const f=$('file').files[0];if(!f)return;if(f.size>80*1024**2){say('文件超过 80 MB。请先截取要练的音频片段。',true);return;}load(async()=>ctx.decodeAudioData(await f.arrayBuffer()),f.name);};
 $('demo').onclick=()=>load(async()=>{
  $('file').value='';const sr=ctx.sampleRate,a=ctx.createBuffer(1,sr*6,sr),x=a.getChannelData(0);
