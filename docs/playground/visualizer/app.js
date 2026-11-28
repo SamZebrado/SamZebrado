@@ -102,10 +102,10 @@ function wheel(w,h,p){
   const move=Math.sin((ctx?.currentTime||0)*7+d.m*.62)*.028*m, a=d.angle+move;
   const reach=d.lane==='backing'?.39:d.lane==='vocals'?.13:.23;
   c.globalAlpha=.17+m*.80;
-  const chroma=d.lane==='backing'?'#5ff5cf':d.lane==='vocals'?'#ff9d6d':five[d.i].color;
+  const chroma=d.lane==='backing'?'#5ff5cf':d.lane==='vocals'?'#58a9ff':five[d.i].color;
   const target=[1,3,5].map(k=>parseInt(chroma.slice(k,k+2),16));
   c.strokeStyle='rgb('+target.map(k=>Math.round(125+(k-125)*m)).join(',')+')';
-  c.lineCap='round';c.lineWidth=2.3;
+  c.lineCap='round';c.lineWidth=d.lane==='vocals'?4.5:2.3;
   c.beginPath();c.arc(cx,cy,r,a-reach*.5,a+reach*.5);c.stroke();c.globalAlpha=1;
  }
  c.fillStyle='#bccebe';c.font='13px system-ui';c.fillText('由低至高',cx,cy-7);c.fillText('第 1–8 环',cx,cy+11);
@@ -115,7 +115,7 @@ function fft(w,h,p){
  const xx=x=>left+Math.log(x/from)/Math.log(to/from)*(right-left),yy=y=>bottom-(y+95)/85*(bottom-top);
  c.font='12px system-ui';c.textBaseline='middle';for(const f of [55,110,220,440,880,1760,3520]){const x=xx(f);c.strokeStyle='#3c5047';c.beginPath();c.moveTo(x,top);c.lineTo(x,bottom);c.stroke();c.fillStyle='#b6cbbc';c.textAlign='center';c.fillText(f+' Hz',x,bottom+16);}
  if(running&&bins&&reading==='mix'){const bin=ctx.sampleRate/analyser.fftSize;c.beginPath();for(let j=Math.ceil(from/bin);j<Math.min(bins.length,Math.floor(to/bin));j++){const x=xx(j*bin),y=yy(clamp(bins[j],-95,-10));j===Math.ceil(from/bin)?c.moveTo(x,y):c.lineTo(x,y);}c.strokeStyle='#89cf9c';c.lineWidth=1.55;c.stroke();}
- for(const d of p){const x=xx(d.f);c.fillStyle=d.lane==='backing'?'#a8e4d1':d.lane==='vocals'?'#ffc8a7':'#f4cb86';c.beginPath();c.arc(x,yy(clamp(d.db,-95,-10)),3,0,7);c.fill();}
+ for(const d of p){const x=xx(d.f);c.fillStyle=d.lane==='backing'?'#a8e4d1':d.lane==='vocals'?'#7dbbff':'#f4cb86';c.beginPath();c.arc(x,yy(clamp(d.db,-95,-10)),3,0,7);c.fill();}
 }
 function redraw(){
  if(af)cancelAnimationFrame(af);af=0;const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(2,devicePixelRatio||1);
