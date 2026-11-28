@@ -42,17 +42,17 @@ function compose(voices,rate,sr,start,len,pitch=0){
  }
  return o;
 }
-function makeWav(back,voice,sr){
+function makeWav(back,voice,sr,levels={}){
  const frames=voice.length, channels=back.length>1?2:1, bytes=frames*2*channels;
  const buf=new ArrayBuffer(44+bytes), d=new DataView(buf);
  const str=(off,s)=>{for(let i=0;i<s.length;i++)d.setUint8(off+i,s.charCodeAt(i));};
  str(0,'RIFF');d.setUint32(4,36+bytes,true);str(8,'WAVE');str(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,channels,true);d.setUint32(24,sr,true);d.setUint32(28,sr*channels*2,true);d.setUint16(32,channels*2,true);d.setUint16(34,16,true);str(36,'data');d.setUint32(40,bytes,true);
- const at=(i,c)=>(back[c]?.[i]||0)*.42+voice[i]*.84;let max=.97;for(let i=0;i<frames;i++)for(let c=0;c<channels;c++)max=Math.max(max,Math.abs(at(i,c)));
+ const at=(i,c)=>(back[c]?.[i]||0)*.42*(levels.back??1)+voice[i]*.84*(levels.voice??1);let max=.97;for(let i=0;i<frames;i++)for(let c=0;c<channels;c++)max=Math.max(max,Math.abs(at(i,c)));
  for(let i=0;i<frames;i++)for(let c=0;c<channels;c++){const x=at(i,c)*.97/max;d.setInt16(44+(i*channels+c)*2,Math.round(x*(x<0?32768:32767)),true);}
  return buf;
 }
 if(typeof module!=='undefined')module.exports={stretch,makeWav,compose,pitchShift};
 else self.onmessage=({data:m})=>{try{
  if(m.kind==='stretch'){const out=stretch(m.src,m.rate,m.sr,m.len);postMessage({out},out.map(x=>x.buffer));}
- else {const voice=compose(m.voices,m.rate,m.sr,m.start,m.len,m.pitch);const out=m.kind==='guide'?voice:makeWav(m.back,voice,m.sr);postMessage({out},[out.buffer??out]);}
+ else {const voice=compose(m.voices,m.rate,m.sr,m.start,m.len,m.pitch);const out=m.kind==='guide'?voice:makeWav(m.back,voice,m.sr,m.levels);postMessage({out},[out.buffer??out]);}
  }catch(e){postMessage({error:String(e.message||e)});}};

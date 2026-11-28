@@ -53,13 +53,13 @@
    }
    this.paint();
   }
-  start(ctx,analyser,t0,follower,followAnalyser){
+  start(ctx,analyser,t0,follower,followAnalyser,onFrame){
    this.stop();this.bind(ctx,analyser);follower?.bind(ctx,followAnalyser);
    if(!analyser&&!followAnalyser)return;
    const draw=()=>{
     const elapsed=ctx.currentTime-t0;
     if(this.el.clientWidth){
-     this.sample(elapsed);follower?.sample(elapsed);
+     this.sample(elapsed);follower?.sample(elapsed);onFrame?.(elapsed);
      const text=elapsed>=0?'实时 · '+Math.floor(elapsed)+' 秒':'等待开始';if(this.clock.textContent!==text)this.clock.textContent=text;
     }
     this.raf=requestAnimationFrame(draw);

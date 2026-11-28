@@ -2,6 +2,11 @@
 const $=id=>document.getElementById(id), player=$('result');
 const spectrum=new SpectrumViz($('spectrumCanvas'),$('spectrumClock'));
 const micSpectrum=new SpectrumViz($('micSpectrumCanvas'));
+const wheelTonic=$('wheelTonic');Pitch.names.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;wheelTonic.append(o);});wheelTonic.value=0;
+const studioWheel=new StudioWheel($('studioWheel'),wheelTonic);
+const levels=()=>({voice:+$('voiceMix').value/100,back:+$('backMix').value/100});
+const MAX_KEPT=8,MAX_TEMP=2;let pendingTake=null;
+
 let backingAnalyser;
 const melody=new MelodyViz($('melodyCanvas'),$('melodyClock'),$('melodyHint'),undefined);
 let ctx, track, title='', chartBound=false, mode='idle', prepared, cues=[], takes=[], takeSeq=0, lastRate=.3, recordRate=.3, voicePitch=0, playback, run, tick, workletReady, resultUrl;
@@ -12,12 +17,12 @@ function controls(){
  const locked=mode!=='idle';$('settings').disabled=locked;
  $('preview').disabled=locked||!track;$('record').disabled=locked||!track;
  $('stop').disabled=!['preview','take'].includes(mode);$('estimatePitch').disabled=locked||!track;$('wholeTrack').disabled=locked||!track;$('cueText').disabled=locked;$('pitch').disabled=locked||!takes.length;fxButtons.forEach(b=>{b.disabled=locked||!takes.length;b.setAttribute('aria-pressed',String(+b.dataset.pitch===voicePitch));});$('guide').disabled=locked;$('hearBack').disabled=locked; $('tracks').querySelectorAll('input,button').forEach(e=>e.disabled=locked);
- for(const key of ['slow','original','replayRate','applyRate','mixBack'])$(key).disabled=locked||!takes.length;
+ for(const key of ['slow','original','replayRate','applyRate','mixBack','voiceMix','backMix'])$(key).disabled=locked||!takes.length;
 }
 function layout(name){
  $('melodyPanel').dataset.layout=name;
  $('layoutRows').setAttribute('aria-pressed',String(name==='rows'));$('layoutColumns').setAttribute('aria-pressed',String(name==='columns'));
- if(mode==='idle'){spectrum.sample(-1);micSpectrum.sample(-1);}
+ if(mode==='idle'){spectrum.sample(-1);micSpectrum.sample(-1);studioWheel.paint(studioWheel.latest??[],studioWheel.time??0);}
 }
 function refreshMelody(){
  $('melodyPanel').hidden=!track;
@@ -25,7 +30,7 @@ function refreshMelody(){
  const v=$('from').valueAsNumber||0,end=$('to').valueAsNumber||track.duration;
  if(!chartBound)$('melodyHint').textContent='点「本地估音高」为这段音频生成参考线。';
  else melody.still(v,pct($('speed').value)/100,end);
- if(mode==='idle'){spectrum.sample(-1);micSpectrum.sample(-1);}
+ if(mode==='idle'){spectrum.sample(-1);micSpectrum.sample(-1);studioWheel.paint(studioWheel.latest??[],studioWheel.time??0);}
 }
 $('layoutRows').onclick=()=>layout('rows');$('layoutColumns').onclick=()=>layout('columns');
 $('from').addEventListener('change',refreshMelody);$('to').addEventListener('change',refreshMelody);
@@ -114,7 +119,7 @@ $('wholeTrack').onclick=()=>{$('from').value=0;$('to').value='';refreshMelody();
 function meter(starts,duration,p,micAnalyser){
  if(chartBound&&p)melody.start(ctx,starts,p.a/ctx.sampleRate,p.rate,duration);
  $('micState').textContent='开始录音后才会采集';$('micState').hidden=!!micAnalyser;
- spectrum.start(ctx,backingAnalyser,starts,micSpectrum,micAnalyser);
+ studioWheel.bind(ctx,backingAnalyser,micAnalyser);spectrum.start(ctx,backingAnalyser,starts,micSpectrum,micAnalyser,t=>studioWheel.step(t));
  clearInterval(tick);tick=setInterval(()=>{
   const elapsed=ctx.currentTime-starts;
   $('progress').value=Math.max(0,Math.min(1,elapsed/duration));
@@ -143,9 +148,9 @@ $('record').onclick=async()=>{
  state('loading');player.pause();say('正在准备伴奏与麦克风…');let stream;
  try{
   await context();if(!navigator.mediaDevices?.getUserMedia||!ctx.audioWorklet)throw Error('当前页面不能用麦克风，请在电脑浏览器直接打开此网址。');
-  if(takes.length>=8)throw Error('这个项目已录满 8 轨。请先下载成品，再删除不用的轨或开始新项目。');
-  const p=await prepare();if(takes.reduce((n,x)=>n+x.voice.length,0)+p.buf.length>ctx.sampleRate*1800)throw Error('现有声轨加这次录音会超过 30 分钟，请缩短录唱片段。');let gbuf;const playGuide=$('guide').checked&&takes.some(v=>!v.mute&&v.gain);
-  if(playGuide){const voices=packed();const sig=await worker({kind:'guide',voices,rate:p.rate,sr:ctx.sampleRate,start:p.a,len:p.buf.length},voices.map(x=>x.pcm.buffer));gbuf=ctx.createBuffer(1,sig.length,ctx.sampleRate);gbuf.copyToChannel(sig,0);}
+  if(takes.filter(v=>v.saved).length>=MAX_KEPT)throw Error('这个项目已保留 8 轨。请先下载成品，再删除不用的轨或开始新项目。');
+  const p=await prepare();if(takes.reduce((n,x)=>n+x.voice.length,0)+p.buf.length>ctx.sampleRate*1800)throw Error('现有声轨加这次录音会超过 30 分钟，请缩短录唱片段。');let gbuf;const playGuide=$('guide').checked&&takes.some(v=>v.saved&&!v.mute&&v.gain);
+  if(playGuide){const voices=packed(true);const sig=await worker({kind:'guide',voices,rate:p.rate,sr:ctx.sampleRate,start:p.a,len:p.buf.length},voices.map(x=>x.pcm.buffer));gbuf=ctx.createBuffer(1,sig.length,ctx.sampleRate);gbuf.copyToChannel(sig,0);}
   stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   if(!workletReady)workletReady=ctx.audioWorklet.addModule('capture.js').catch(e=>{workletReady=null;throw e;});await workletReady;
   await ctx.resume();const sr=ctx.sampleRate,start=Math.ceil((ctx.currentTime+1.85)*sr),t=start/sr,max=p.buf.length;
@@ -166,7 +171,11 @@ function finish(r){
  const total=r.chunks.reduce((n,b)=>Math.max(n,b.offset+b.pcm.length),0),n=Math.min(total,r.limit);
  if(n<ctx.sampleRate/8){state('idle');say('这次没有录到足够的声音，可以再试一次。',true);return;}
  const voice=new Float32Array(n);for(const c of r.chunks){if(c.offset<n)voice.set(c.pcm.subarray(0,n-c.offset),c.offset);}
- takes.push({id:++takeSeq,name:'声部 '+takeSeq,voice,rate:r.p.rate,start:r.p.a,gain:1,mute:false});recordRate=r.p.rate;updateTracks();render(recordRate);
+ takes.filter(x=>!x.saved).forEach(x=>x.mute=true);
+ const take={id:++takeSeq,name:'第 '+takeSeq+' 遍',voice,rate:r.p.rate,start:r.p.a,gain:1,mute:false,saved:false};
+ takes.push(take);const retained=new Set(takes.filter(x=>!x.saved).slice(-MAX_TEMP));takes=takes.filter(x=>x.saved||retained.has(x));
+ recordRate=r.p.rate;pendingTake=take;updateTracks();render(recordRate);
+ if(!$('takeDialog').open)$('takeDialog').showModal();
 }
 $('stop').onclick=()=>{
  if(mode==='preview'&&playback){const x=playback;playback=null;x.stop();endMeter();state('idle');say('试听已停止。');return;}
@@ -182,20 +191,31 @@ function clearResult(){
 function updateTracks(){
  const target=$('tracks');target.replaceChildren();
  if(!takes.length){const p=document.createElement('p');p.className='hint';p.textContent='每录一次新增一轨，可自己叠唱。';target.append(p);controls();return;}
- for(const t of takes){
-  const row=document.createElement('div');row.className='trackrow';
+ const groups=[['已保留到当前项目',takes.filter(x=>x.saved)],['临时录音 · 最近两条',takes.filter(x=>!x.saved).reverse()]];
+ for(const [heading,items] of groups){
+  if(!items.length)continue;
+  const label=document.createElement('p');label.className='trackSection';label.textContent=heading;target.append(label);
+  for(const t of items){
+  const row=document.createElement('div');row.className='trackrow';row.dataset.state=t.saved?'kept':'temp';
   const name=document.createElement('input');name.type='text';name.maxLength=36;name.value=t.name;name.setAttribute('aria-label','声部 '+t.id+' 名称');name.onchange=()=>{t.name=name.value.trim()||('声部 '+t.id);name.value=t.name;};
   const gain=document.createElement('input');gain.type='range';gain.min='0';gain.max='1.5';gain.step='.025';gain.value=t.gain;gain.setAttribute('aria-label','声部 '+t.id+' 音量');gain.onchange=()=>{t.gain=+gain.value;render(lastRate);};
   const label=document.createElement('label');label.className='check';const mute=document.createElement('input');mute.type='checkbox';mute.checked=t.mute;mute.setAttribute('aria-label','静音声部 '+t.id);mute.onchange=()=>{t.mute=mute.checked;render(lastRate);};label.append(mute,'静音');
   const del=document.createElement('button');del.type='button';del.textContent='删除';del.setAttribute('aria-label','删除声部 '+t.id);del.onclick=()=>{if(!confirm('删除「'+t.name+'」？'))return;takes=takes.filter(v=>v!==t);if(!takes.length)clearResult();updateTracks();if(takes.length)render(lastRate);};
-  row.append(name,gain,label,del);target.append(row);
+  const actions=document.createElement('div');actions.className='trackTools';
+  if(!t.saved){const keep=document.createElement('button');keep.type='button';keep.textContent='保留';keep.setAttribute('aria-label','保留 '+t.name);keep.onclick=()=>saveTake(t);actions.append(keep);}
+  actions.append(del);row.append(name,gain,label,actions);target.append(row);
+  }
  }controls();
 }
-const packed=()=>takes.filter(v=>!v.mute&&v.gain).map(v=>({pcm:v.voice.slice(),rate:v.rate,start:v.start,gain:v.gain}));
-async function render(rate){
- if(!takes.length)return;state('render');player.pause();say('正在合成各声部…');
+function saveTake(t){if(!t||!takes.includes(t))return;if(takes.filter(x=>x.saved).length>=MAX_KEPT){say('已保留 8 轨，这条继续临时保留。',true);return;}t.saved=true;updateTracks();if(mode==='idle')say('已保留为当前项目的声轨。');}
+$('keepTake').onclick=()=>{saveTake(pendingTake);$('takeDialog').close();};
+$('tempTake').onclick=()=>$('takeDialog').close();
+$('takeDialog').onclose=()=>{pendingTake=null;};
+const packed=(onlySaved=false)=>takes.filter(v=>(!onlySaved||v.saved)&&!v.mute&&v.gain).map(v=>({pcm:v.voice.slice(),rate:v.rate,start:v.start,gain:v.gain}));
+async function render(rate,keepPosition=false){
+ if(!takes.length)return;state('render');if(!keepPosition)player.pause();say('正在合成各声部…');
  try{
-  const sr=ctx.sampleRate,start=Math.min(...takes.map(x=>x.start)),finish=Math.max(...takes.map(x=>x.start+x.voice.length*x.rate));
+  const sr=ctx.sampleRate,live=takes.filter(x=>!x.mute&&x.gain),extent=live.length?live:takes,start=Math.min(...extent.map(x=>x.start)),finish=Math.max(...extent.map(x=>x.start+x.voice.length*x.rate));
   const originalEnd=Math.min(track.length,Math.max(start+1,Math.round(finish))),len=Math.max(1,Math.round((originalEnd-start)/rate));
   if(len/sr>600)throw Error('回放超过 10 分钟，请提高回放速度。');
   let back=[];
@@ -203,11 +223,13 @@ async function render(rate){
    const src=Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i).slice(start,originalEnd));
    back=rate===1?src:await worker({kind:'stretch',src,rate,sr,len},src.map(x=>x.buffer));
   }
-  const voices=packed(),out=await worker({kind:'mix',back,voices,rate,sr,start,len,pitch:voicePitch},[...voices.map(x=>x.pcm.buffer),...back.map(x=>x.buffer)]);
-  if(resultUrl)URL.revokeObjectURL(resultUrl);resultUrl=URL.createObjectURL(new Blob([out],{type:'audio/wav'}));
-  player.src=resultUrl;player.hidden=false;$('download').hidden=false;$('download').href=resultUrl;
+  const voices=packed(),out=await worker({kind:'mix',back,voices,rate,sr,start,len,pitch:voicePitch,levels:levels()},[...voices.map(x=>x.pcm.buffer),...back.map(x=>x.buffer)]);
+  const wasPlaying=keepPosition&&!player.paused, seek=keepPosition?player.currentTime:0, old=resultUrl;
+  resultUrl=URL.createObjectURL(new Blob([out],{type:'audio/wav'}));
+  if(keepPosition)player.addEventListener('loadedmetadata',()=>{player.currentTime=Math.max(0,Math.min(seek,player.duration-.02));if(wasPlaying)player.play().catch(()=>say('混音已更新，点播放继续。'));},{once:true});
+  player.src=resultUrl;if(old)URL.revokeObjectURL(old);player.hidden=false;$('download').hidden=false;$('download').href=resultUrl;
   const num=Math.round(rate*1000)/10;$('replayRate').value=num;$('download').download='慢唱间-'+num+'pct'+(voicePitch?'_变声'+(voicePitch>0?'+':'')+voicePitch:'')+'.wav';lastRate=rate;
-  $('takeInfo').textContent=takes.length+' 轨 · 回放 '+num+'% · '+time(len/sr)+(voicePitch?' · 人声 '+(voicePitch>0?'+':'')+voicePitch+' 半音':' · 原声')+'。刷新前请下载。';
+  $('takeInfo').textContent=takes.length+' 轨 · 回放 '+num+'% · '+time(len/sr)+(voicePitch?' · 人声 '+(voicePitch>0?'+':'')+voicePitch+' 半音':' · 原声')+'。保留的声轨仍在本页；刷新前请下载。';
   say('回放已就绪。');
  }catch(e){say(err(e),true);}finally{state('idle');}
 }
@@ -218,5 +240,9 @@ function setPitch(p){
  voicePitch=v;$('pitch').value=v;render(lastRate);
 }
 fxButtons.forEach(b=>b.onclick=()=>setPitch(b.dataset.pitch));$('pitch').onchange=()=>setPitch($('pitch').value);
+for(const id of ['voiceMix','backMix']){
+ const el=$(id);el.oninput=()=>$(id+'Value').textContent=el.value+'%';el.onchange=()=>render(lastRate,true);
+}
+$('download').addEventListener('click',e=>{if(mode==='render'){e.preventDefault();say('请等新混音生成再下载。');}});
 window.addEventListener('pagehide',()=>{if(run){run.stream.getTracks().forEach(t=>t.stop());}if(resultUrl)URL.revokeObjectURL(resultUrl);});
 controls();
