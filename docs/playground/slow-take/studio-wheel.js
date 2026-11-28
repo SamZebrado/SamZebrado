@@ -7,7 +7,7 @@ class StudioWheel {
   const e=this.el,w=e.clientWidth,h=e.clientHeight;if(!w||!h)return;this.latest=points;this.time=t;
   const d=Math.min(2,devicePixelRatio||1);if(e.width!==Math.round(w*d)||e.height!==Math.round(h*d)){e.width=Math.round(w*d);e.height=Math.round(h*d);}
   const c=e.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
-  const rotation=4*Math.PI/3; // 宫土从 12 点转到 8 点；刻度与实时弧线共用。
+  const rotation=7*Math.PI/6; // 宫土从 12 点转到 7 点；刻度与实时弧线共用。
   const cx=w/2,cy=h/2,R=Math.min(w,h)*.385,rr=o=>R*(.19+.116*o),
     xy=(r,a)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)], root=+this.tonic.value;
   c.lineWidth=1;c.textAlign='center';c.textBaseline='middle';
