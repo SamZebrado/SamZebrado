@@ -4,6 +4,7 @@ const spectrum=new SpectrumViz($('spectrumCanvas'),$('spectrumClock'));
 const micSpectrum=new SpectrumViz($('micSpectrumCanvas'));
 const wheelTonic=$('wheelTonic');Pitch.names.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;wheelTonic.append(o);});wheelTonic.value=0;
 const studioWheel=new StudioWheel($('studioWheel'),wheelTonic);
+let systemAudio=null,offlineProject=null;
 const levels=()=>({voice:+$('voiceMix').value/100,back:+$('backMix').value/100});
 const MAX_KEPT=8,MAX_TEMP=2;let pendingTake=null;
 
@@ -15,9 +16,17 @@ const pct=v=>Math.round(Math.max(10,Math.min(200,Number.isFinite(+v)&&String(v).
 const say=(s,error=false)=>{$('status').textContent=s;$('status').dataset.kind=error?'error':'';};
 function controls(){
  const locked=mode!=='idle';$('settings').disabled=locked;
- $('preview').disabled=locked||!track;$('record').disabled=locked||!track;
- $('stop').disabled=!['preview','take'].includes(mode);$('estimatePitch').disabled=locked||!track;$('wholeTrack').disabled=locked||!track;$('cueText').disabled=locked;$('pitch').disabled=locked||!takes.length;fxButtons.forEach(b=>{b.disabled=locked||!takes.length;b.setAttribute('aria-pressed',String(+b.dataset.pitch===voicePitch));});$('guide').disabled=locked;$('hearBack').disabled=locked; $('tracks').querySelectorAll('input,button').forEach(e=>e.disabled=locked);
+ const shared=!!systemAudio,systemTake=takes[0]?.system===true;
+ $('systemPick').disabled=locked||shared;$('systemStop').disabled=!shared;
+ $('captureSystem').disabled=locked||!shared;$('systemRestore').hidden=!offlineProject;$('systemRestore').disabled=locked;
+ for(const k of ['range','speed','from','to'])$(k).disabled=shared;
+ speedButtons.forEach(b=>b.disabled=shared);
+
+ $('preview').disabled=locked||!track||shared;$('record').disabled=locked||(!track&&!shared);
+ $('stop').disabled=!['preview','take'].includes(mode);$('estimatePitch').disabled=locked||!track;$('wholeTrack').disabled=locked||!track;$('cueText').disabled=locked;$('pitch').disabled=locked||!takes.length;fxButtons.forEach(b=>{b.disabled=locked||!takes.length;b.setAttribute('aria-pressed',String(+b.dataset.pitch===voicePitch));});$('guide').disabled=locked||shared;$('hearBack').disabled=locked||shared; $('tracks').querySelectorAll('input,button').forEach(e=>e.disabled=locked);
  for(const key of ['slow','original','replayRate','applyRate','mixBack','voiceMix','backMix'])$(key).disabled=locked||!takes.length;
+ if(systemTake&&!takes[0].systemBack.length){$('mixBack').disabled=true;$('backMix').disabled=true;}
+
 }
 function layout(name){
  $('melodyPanel').dataset.layout=name;
@@ -25,7 +34,8 @@ function layout(name){
  if(mode==='idle'){spectrum.sample(-1);micSpectrum.sample(-1);studioWheel.paint(studioWheel.latest??[],studioWheel.time??0);}
 }
 function refreshMelody(){
- $('melodyPanel').hidden=!track;
+ $('melodyPanel').hidden=!track&&!systemAudio;
+ if(systemAudio){$('melodyClock').textContent='共享音频 · 实时';$('melodyHint').textContent='共享的是实时混音，请看频谱和五音谱盘；不把它当作已分离的人声。';return;}
  if(!ctx||!track)return;
  const v=$('from').valueAsNumber||0,end=$('to').valueAsNumber||track.duration;
  if(!chartBound)$('melodyHint').textContent='点「本地估音高」为这段音频生成参考线。';
@@ -52,7 +62,7 @@ async function load(make,label,ready){
  if(takes.length&&!confirm('更换伴奏会清空当前声轨。确定更换吗？请先下载要保留的版本。'))return;
  state('loading');player.pause();say('正在读取伴奏…');
  try{
-  await context();const input=await make(),audio=input.audio??input;if(!audio.length)throw Error('这段音频没有内容。');
+  await context();const input=await make(),audio=input.audio??input;if(!audio.length)throw Error('这段音频没有内容。');if(systemAudio)closeSystem(false);
   takes=[];takeSeq=0;voicePitch=0;$('pitch').value=0;clearResult();updateTracks();track=audio;chartBound=false;melody.data={bars:[],range:[0,0],midi:[52,88]};spectrum.reset();micSpectrum.reset();$('micState').hidden=false;$('micState').textContent='开始录音后才会采集';title=label;prepared=null;$('from').value=0;$('to').value='';$('to').placeholder='到结尾 '+audio.duration.toFixed(1)+' 秒';
   $('fileInfo').textContent=label+' · '+time(audio.duration);say('伴奏已就绪。可先试听，也可以直接录。');ready?.();refreshMelody();
  }catch(e){say('没能打开伴奏。'+err(e),true);}finally{state('idle');}
@@ -113,6 +123,65 @@ async function prepare(){
  const buf=ctx.createBuffer(out.length,out[0].length,ctx.sampleRate);out.forEach((x,i)=>buf.copyToChannel(x,i));
  prepared={key,source,buf,rate,title,a,b};return prepared;
 }
+function stopStream(stream){for(const t of stream?.getTracks()??[])t.stop();}
+function setSystemStatus(message){$('systemStatus').textContent=message;}
+function showSharedAudio(micAnalyser=null){
+ const s=systemAudio;if(!s||!s.share.live)return;
+ $('melodyPanel').hidden=false;$('micState').hidden=!!micAnalyser;
+ $('micState').textContent='开始录音后才会采集';
+ studioWheel.bind(ctx,s.analyser,micAnalyser);
+ spectrum.start(ctx,s.analyser,s.started,micSpectrum,micAnalyser,t=>studioWheel.step(t));
+ refreshMelody();
+}
+function closeSystem(notify=true){
+ const s=systemAudio;if(!s)return;
+ systemAudio=null;s.share.close();s.input.disconnect();s.analyser.disconnect();s.silent.disconnect();
+ if(run?.system){requestSystemStop(run);}
+ else {spectrum.stop();studioWheel.paint([],0);}
+ if(notify){
+  $('fileInfo').textContent='共享音频已断开';setSystemStatus('共享已停止，保留的录音仍可回放和下载。');
+  $('spectrumClock').textContent='共享已停止';$('melodyClock').textContent='共享已断开';
+ }
+ controls();
+}
+$('systemStop').onclick=()=>closeSystem();
+function rememberOffline(){
+ const p={track,title,chartBound,prepared,cues,takes,takeSeq,voicePitch,lastRate,recordRate,
+  data:melody.data,from:$('from').value,to:$('to').value,rate:$('speed').value,
+  placeholder:$('to').placeholder,fileInfo:$('fileInfo').textContent,cueText:$('cueText').value,mix:$('mixBack').checked};
+
+ return p;
+}
+$('systemRestore').onclick=()=>{
+ if(!offlineProject||mode!=='idle')return;
+ if(takes.length&&!confirm('返回原项目会关闭这次现场录音。请先下载要保留的现场录音，确定返回吗？'))return;
+ closeSystem(false);const p=offlineProject;offlineProject=null;clearResult();
+ ({track,title,chartBound,prepared,cues,takes,takeSeq,voicePitch,lastRate,recordRate}=p);
+
+ melody.data=p.data;$('from').value=p.from;$('to').value=p.to;$('to').placeholder=p.placeholder;
+ $('fileInfo').textContent=p.fileInfo;$('cueText').value=p.cueText;$('mixBack').checked=p.mix;$('pitch').value=voicePitch;
+ setSystemStatus('已返回原练唱项目。');speed(p.rate);updateTracks();if(takes.length)render(lastRate);else say('已恢复原伴奏。');
+};
+
+$('systemPick').onclick=async()=>{
+ if(mode!=='idle'||systemAudio)return;
+ if(takes.length&&!track&&!confirm('重新共享会替换上一条现场录音。请先下载要保留的录音，继续吗？'))return;
+ state('loading');say('请在浏览器里选择音源。');let share;
+ try{
+  share=await StudioSystemAudio.select(navigator.mediaDevices,()=>{if(systemAudio?.share===share)closeSystem();},undefined,
+   muted=>{if(systemAudio?.share===share)setSystemStatus(muted?'浏览器暂时没有送入共享音频。确认源视频正常播放，或者重新共享。':'共享已连接，源视频仍在原页面播放。');});
+
+  await context();if(!share.live)throw Error('尚未连接，音频共享已结束。');
+  const input=ctx.createMediaStreamSource(share.stream),analyser=makeAnalyser(),silent=ctx.createGain();
+  silent.gain.value=0;input.connect(analyser).connect(silent).connect(ctx.destination);
+  if(track)offlineProject=rememberOffline();player.pause();clearResult();track=null;prepared=null;chartBound=false;title='共享音频';takes=[];takeSeq=0;voicePitch=0;$('pitch').value=0;
+  $('file').value='';$('from').value=0;$('to').value='';$('progress').value=0;melody.stop();melody.data={bars:[],range:[0,0],midi:[52,88]};melody.still(0,1,0);
+  systemAudio={share,input,analyser,silent,started:ctx.currentTime};
+  $('fileInfo').textContent='正在使用共享音频 · 实时原速';setSystemStatus('共享已连接。系统会照常播放；这里不会再播放一遍。');showSharedAudio();updateTracks();say('共享就绪。请在原标签页播放视频，按原速跟唱。');
+ }catch(e){share?.close();say(e?.name==='NotAllowedError'?'没有开启共享；原项目未改动。':err(e),true);}
+ finally{state('idle');}
+};
+
 function makeAnalyser(){
  const a=ctx.createAnalyser();a.fftSize=4096;a.minDecibels=-90;a.maxDecibels=-26;a.smoothingTimeConstant=.32;return a;
 }
@@ -156,6 +225,7 @@ function release(r){
  for(const n of [r.mic,r.micAnalyser,r.node,r.mute]){try{n.disconnect();}catch{}}r.stream.getTracks().forEach(t=>t.stop());
 }
 $('record').onclick=async()=>{
+ if(systemAudio){await recordSystem();return;}
  state('loading');player.pause();say('正在准备伴奏与麦克风…');let stream;
  try{
   await context();if(!navigator.mediaDevices?.getUserMedia||!ctx.audioWorklet)throw Error('当前页面不能用麦克风，请在电脑浏览器直接打开此网址。');
@@ -163,7 +233,7 @@ $('record').onclick=async()=>{
   const p=await prepare();if(takes.reduce((n,x)=>n+x.voice.length,0)+p.buf.length>ctx.sampleRate*1800)throw Error('现有声轨加这次录音会超过 30 分钟，请缩短录唱片段。');let gbuf;const playGuide=$('guide').checked&&takes.some(v=>v.saved&&!v.mute&&v.gain);
   if(playGuide){const voices=packed(true);const sig=await worker({kind:'guide',voices,rate:p.rate,sr:ctx.sampleRate,start:p.a,len:p.buf.length},voices.map(x=>x.pcm.buffer));gbuf=ctx.createBuffer(1,sig.length,ctx.sampleRate);gbuf.copyToChannel(sig,0);}
   stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  if(!workletReady)workletReady=ctx.audioWorklet.addModule('capture.js').catch(e=>{workletReady=null;throw e;});await workletReady;
+  if(!workletReady)workletReady=ctx.audioWorklet.addModule('capture.js?v=system1').catch(e=>{workletReady=null;throw e;});await workletReady;
   await ctx.resume();const sr=ctx.sampleRate,start=Math.ceil((ctx.currentTime+1.85)*sr),t=start/sr,max=p.buf.length;
   const node=new AudioWorkletNode(ctx,'take-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,processorOptions:{start,end:start+max}});
   const mic=ctx.createMediaStreamSource(stream), micAnalyser=makeAnalyser(), mute=ctx.createGain();mute.gain.value=0;
@@ -177,6 +247,62 @@ $('record').onclick=async()=>{
   src.onended=()=>{if(run===r)r.guard=setTimeout(()=>{if(run===r)finish(r);},900);};
  }catch(e){if(run){release(run);run=null;}else stream?.getTracks().forEach(t=>t.stop());endMeter();state('idle');say(err(e),true);}
 };
+async function recordSystem(){
+ const shared=systemAudio;if(!shared?.share.live||mode!=='idle')return;
+ if(takes.length&&!confirm('这次现场录音会替换上一条。请先下载要保留的录音。继续吗？'))return;
+ state('loading');player.pause();say('正在准备麦克风…');let stream;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia||!ctx.audioWorklet)throw Error('浏览器无法在这里录麦克风，请用电脑 Chrome／Edge 直接打开。');
+  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  if(!workletReady)workletReady=ctx.audioWorklet.addModule('capture.js?v=system1').catch(e=>{workletReady=null;throw e;});await workletReady;
+  await ctx.resume();
+  if(systemAudio!==shared||!shared.share.live)throw Error('共享音频已经停止；请重新共享再录音。');
+  const sr=ctx.sampleRate,start=Math.ceil((ctx.currentTime+.04)*sr),max=sr*StudioSystemAudio.LIMIT_SECONDS;
+  const getNode=channels=>new AudioWorkletNode(ctx,'take-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:channels,channelCountMode:'explicit',processorOptions:{start,end:start+max,channels}});
+  const mic=ctx.createMediaStreamSource(stream),micAnalyser=makeAnalyser(),node=getNode(1),mute=ctx.createGain();
+  const backNode=$('captureSystem').checked?getNode(2):null;mute.gain.value=0;
+  const r={system:true,shared,stream,mic,micAnalyser,node,backNode,mute,start,max,limit:max,chunks:[],backChunks:[],done:new Set(),ended:false};
+  mic.connect(micAnalyser).connect(node).connect(mute).connect(ctx.destination);
+  if(backNode)shared.input.connect(backNode).connect(mute);
+  run=r;
+  const handler=(kind,chunks)=>({data})=>{
+   if(run!==r)return;
+   if(data.pcm||data.pcmChannels)chunks.push(data);
+   if(data.done){r.done.add(kind);if(r.done.size===(backNode?2:1))finishSystem(r);}
+  };
+  node.port.onmessage=handler('mic',r.chunks);if(backNode)backNode.port.onmessage=handler('system',r.backChunks);
+  const broken=()=>{if(run!==r)return;r.limit=Math.min(r.max,Math.max(0,Math.floor(ctx.currentTime*ctx.sampleRate)-r.start));finishSystem(r);};
+  node.onprocessorerror=broken;if(backNode)backNode.onprocessorerror=broken;
+  state('take');$('takeDialog').close?.();showSharedAudio(micAnalyser);$('progress').value=0;say(backNode?'正在录麦克风＋共享音频，两路分开。':'正在录麦克风；共享音频只显示、不写入。');
+  r.clock=setInterval(()=>{$('progress').value=Math.min(1,Math.max(0,(ctx.currentTime*sr-start)/max));},100);
+ }catch(e){stopStream(stream);if(run?.system){const r=run;run=null;releaseSystem(r);}if(systemAudio)showSharedAudio();state('idle');say(err(e),true);}
+}
+function requestSystemStop(r){
+ if(r.ended||run!==r)return;r.ended=true;
+ r.limit=Math.min(r.max,Math.max(0,Math.floor(ctx.currentTime*ctx.sampleRate)-r.start));
+ $('stop').disabled=true;say('正在收尾…');
+ for(const n of [r.node,r.backNode])n?.port.postMessage({stop:r.start+r.limit});
+ r.guard=setTimeout(()=>finishSystem(r),750);
+}
+function releaseSystem(r){
+ clearInterval(r.clock);clearTimeout(r.guard);
+ try{if(r.backNode)r.shared.input.disconnect(r.backNode);}catch{}
+ for(const n of [r.mic,r.micAnalyser,r.node,r.backNode,r.mute])try{n?.disconnect();}catch{}
+ stopStream(r.stream);
+}
+function finishSystem(r){
+ if(run!==r)return;run=null;releaseSystem(r);endMeter();
+ if(systemAudio)showSharedAudio();
+ const end=c=>c.offset+(c.pcm?.length??c.pcmChannels?.[0]?.length??0);
+ const seen=r.chunks.reduce((n,c)=>Math.max(n,end(c)),0);
+ const n=Math.min(r.limit,seen);
+ if(n<ctx.sampleRate/8){state('idle');say('录音太短，上一条未清除。');return;}
+ const [voice]=StudioSystemAudio.assemble(r.chunks,n);
+ const systemBack=r.backNode?StudioSystemAudio.assemble(r.backChunks,n,2):[];
+ const take={id:++takeSeq,name:'现场第 '+takeSeq+' 遍',voice,rate:1,start:0,gain:1,mute:false,saved:false,system:true,systemBack};
+ takes=[take];$('mixBack').checked=!!systemBack.length;recordRate=1;pendingTake=take;updateTracks();render(1);
+ if(!$('takeDialog').open)$('takeDialog').showModal();
+}
 function finish(r){
  if(run!==r)return;run=null;release(r);endMeter();
  const total=r.chunks.reduce((n,b)=>Math.max(n,b.offset+b.pcm.length),0),n=Math.min(total,r.limit);
@@ -190,7 +316,7 @@ function finish(r){
 }
 $('stop').onclick=()=>{
  if(mode==='preview'&&playback){const x=playback;playback=null;x.stop();endMeter();state('idle');say('试听已停止。');return;}
- if(mode!=='take'||!run)return;const r=run;r.limit=Math.min(r.max,Math.max(0,Math.floor(ctx.currentTime*ctx.sampleRate)-r.start));
+ if(mode!=='take'||!run)return;if(run.system){requestSystemStop(run);return;}const r=run;r.limit=Math.min(r.max,Math.max(0,Math.floor(ctx.currentTime*ctx.sampleRate)-r.start));
  if(r.limit===0){run=null;release(r);endMeter();state('idle');say('已取消，还没开始录。');return;}
  $('stop').disabled=true;clearTimeout(r.count);say('正在收尾…');r.node.port.postMessage({stop:r.start+r.limit});try{r.src.stop();}catch{}
  clearTimeout(r.guard);r.guard=setTimeout(()=>finish(r),600);
@@ -227,12 +353,13 @@ async function render(rate,keepPosition=false){
  if(!takes.length)return;state('render');if(!keepPosition)player.pause();say('正在合成各声部…');
  try{
   const sr=ctx.sampleRate,live=takes.filter(x=>!x.mute&&x.gain),extent=live.length?live:takes,start=Math.min(...extent.map(x=>x.start)),finish=Math.max(...extent.map(x=>x.start+x.voice.length*x.rate));
-  const originalEnd=Math.min(track.length,Math.max(start+1,Math.round(finish))),len=Math.max(1,Math.round((originalEnd-start)/rate));
+  const systemTake=takes[0]?.system?takes[0]:null;
+  const originalEnd=Math.min(systemTake?systemTake.voice.length:track.length,Math.max(start+1,Math.round(finish))),len=Math.max(1,Math.round((originalEnd-start)/rate));
   if(len/sr>600)throw Error('回放超过 10 分钟，请提高回放速度。');
   let back=[];
   if($('mixBack').checked){
-   const src=Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i).slice(start,originalEnd));
-   back=rate===1?src:await worker({kind:'stretch',src,rate,sr,len},src.map(x=>x.buffer));
+   const src=systemTake?systemTake.systemBack.map(x=>x.slice(start,originalEnd)):Array.from({length:Math.min(2,track.numberOfChannels)},(_,i)=>track.getChannelData(i).slice(start,originalEnd));
+   if(src.length)back=rate===1?src:await worker({kind:'stretch',src,rate,sr,len},src.map(x=>x.buffer));
   }
   const voices=packed(),out=await worker({kind:'mix',back,voices,rate,sr,start,len,pitch:voicePitch,levels:levels()},[...voices.map(x=>x.pcm.buffer),...back.map(x=>x.buffer)]);
   const wasPlaying=keepPosition&&!player.paused, seek=keepPosition?player.currentTime:0, old=resultUrl;
@@ -255,5 +382,5 @@ for(const id of ['voiceMix','backMix']){
  const el=$(id);el.oninput=()=>$(id+'Value').textContent=el.value+'%';el.onchange=()=>render(lastRate,true);
 }
 $('download').addEventListener('click',e=>{if(mode==='render'){e.preventDefault();say('请等新混音生成再下载。');}});
-window.addEventListener('pagehide',()=>{if(run){run.stream.getTracks().forEach(t=>t.stop());}if(resultUrl)URL.revokeObjectURL(resultUrl);});
+window.addEventListener('pagehide',()=>{if(systemAudio)systemAudio.share.close();if(run){run.stream.getTracks().forEach(t=>t.stop());}if(resultUrl)URL.revokeObjectURL(resultUrl);});
 controls();
