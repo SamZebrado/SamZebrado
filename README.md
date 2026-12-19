@@ -100,3 +100,8 @@ Public field notes and interactive examples on research engineering and AI-assis
 [hf-llm-agents-companion](https://github.com/SamZebrado/hf-llm-agents-companion) — bilingual Hugging Face course companion notes, growing with actual study / 随学习积累的中英伴读笔记。
 
 AI contributes substantial implementation. My role varies by project and may include noticing problems, defining behavior and constraints, testing in use, and deciding whether results are acceptable.
+
+## 视频核对 · Video Checks
+
+- [视频核对 01｜只看口型猜台词](https://github.com/SamZebrado/SamZebrado/blob/fact-check/lip-reading-2026-12/fact-check/lip-reading/README.md)
+- [视频核对 02｜两道猜人题](https://github.com/SamZebrado/SamZebrado/blob/fact-check/lip-reading-2026-12/fact-check/two-guess-retests/README.md)
