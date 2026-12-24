@@ -1,9 +1,27 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="五音谱盘，把音乐频率展开成一圈。"><title>五音谱盘</title><link rel="stylesheet" href="style.css"><script defer src="pitch.js?v=2"></script><script defer src="app.js"></script></head><body><main>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="五音谱盘，把音乐频率展开成一圈。"><title>五音谱盘</title><link rel="stylesheet" href="style.css"><script defer src="pitch.js?v=2"></script><style>
+.stage.dragging{outline:2px solid var(--jade);outline-offset:2px}
+.player video{display:block;width:100%;max-height:min(52vh,525px);background:#07100e;border-radius:10px}
+.waterfall{padding:11px 16px 14px;border-top:1px solid var(--stroke);background:#111c1c}
+.waterfall-head{display:flex;justify-content:space-between;align-items:center;gap:6px 16px;flex-wrap:wrap}
+.waterfall-head label,.waterfall p{font-size:.85rem}
+.waterfall canvas{width:100%;height:230px;min-height:0;margin-top:7px}
+.stage.hasVideo #drop canvas{height:min(43vh,380px);min-height:245px}
+@media(max-width:600px){.waterfall{padding:10px}.waterfall canvas{height:200px}.player{padding-inline:10px}}
+</style><script defer src="app.js?v=video-8s-1"></script></head><body><main>
 <header><div class="eyebrow">聆听实验　/　声音可视化</div><h1>五音谱盘<span> ◌</span></h1><p>同一个音名，共享一个方向。高一个八度，就往外一圈。</p></header>
-<section class="stage"><div class="toolbar"><label class="file">选择本地音乐<input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.flac"></label><button id="demo">听合成示例</button><label>宫音 <select id="tonic"></select></label><div class="modes" aria-label="可视化视图"><button id="wheelBtn" aria-pressed="true">五音盘</button><button id="fftBtn" aria-pressed="false">频率轴</button></div></div>
+<section class="stage"><div class="toolbar"><label class="file">选择本地音乐或视频<input id="file" type="file" accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4,.m4v,.mov,.webm,.ogg,.flac"></label><button id="demo">听合成示例</button><label>宫音 <select id="tonic"></select></label><div class="modes" aria-label="可视化视图"><button id="wheelBtn" aria-pressed="true">五音盘</button><button id="fftBtn" aria-pressed="false">频率轴</button></div></div>
 <details class="split"><summary>分轨对照：分别导入伴奏和人声</summary><div><label class="file">导入伴奏<input id="backing" type="file" accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.flac"></label><label class="file">导入人声<input id="vocals" type="file" accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.flac"></label><button type="button" id="stemsPlay" disabled>同步播放</button><button type="button" id="stemsPause" disabled>暂停分轨</button><button type="button" id="stemsReset" disabled>从头开始</button></div><p id="stemsStatus" role="status">两份文件都就绪后可播放。请使用起点对齐的文件；单个混音不会自动分离。</p></details>
-<div id="drop"><canvas id="viz" role="img" aria-label="音乐频率可视化"></canvas><div class="drop-text" id="dropHint"><strong>拖入音乐，唱片就会亮起</strong><span>也可以先试一段自动合成音。</span></div></div>
-<div class="player"><audio id="player" controls preload="metadata" hidden aria-label="音乐播放器"></audio><p id="status" role="status">还没有选择音频。</p></div></section>
+<div class="player" id="mediaPanel" hidden>
+<video id="videoPlayer" controls playsinline preload="metadata" hidden aria-label="本地视频播放器"></video>
+<audio id="player" controls preload="metadata" hidden aria-label="音乐播放器"></audio>
+<p id="status" role="status">还没有选择文件。</p></div>
+<section id="spectrogram" class="waterfall" hidden aria-label="实时滚动频谱">
+<div class="waterfall-head"><strong>实时频谱 · 最近 8 秒</strong><label>纵轴 <select id="specRange"><option value="voice">音高区放大 · 100–2400 Hz</option><option value="all">全频对照 · 80–8000 Hz</option></select></label></div>
+<canvas id="waterfall" role="img" aria-label="横轴为最近八秒、纵轴为频率的滚动频谱"></canvas>
+<p>音高区用独立亮度标尺，仍包含伴奏和泛音；它不会自动分离人声。</p>
+</section>
+<div id="drop"><canvas id="viz" role="img" aria-label="音乐频率可视化"></canvas><div class="drop-text" id="dropHint"><strong>拖入本地音频或视频</strong><span>视频画面和滚动频谱会同步显示。</span></div></div>
+</section>
 <section class="legend" aria-label="图例"><div><b>角度 · 音名</b><p>每半音占 30°；宫、商、角、徵、羽相邻弧隔依次为 60°、60°、90°、60°、90°。其余半音各占自己的 30° 刻度。</p></div><div><b>半径 · 八度</b><p>同一个音越高越靠外。音量越强，颜色越饱和、越不透明。弧线沿切线轻摆，半径不变。</p></div><div><b>这是频谱，不是乐谱</b><p>按十二平均律近似映射，取 A4 = 440 Hz；倍音和打击声也可能出现。土传统配中央，这里为画圆放在上方。</p></div></section>
-<p class="key"><span>━ 混音</span><span>━━ 伴奏 · 长弧</span><span>━ 人声 · 粗蓝短弧</span></p><footer><a href="../" style="color:inherit">返回整活 / Playground</a> · 音频只在浏览器中打开与分析，不上传。</footer>
+<p class="key"><span>━ 混音</span><span>━━ 伴奏 · 长弧</span><span>━ 人声 · 粗蓝短弧</span></p><footer><a href="../" style="color:inherit">返回整活 / Playground</a> · 音频和视频只在浏览器中播放与分析，不上传。</footer>
 </main></body></html>
