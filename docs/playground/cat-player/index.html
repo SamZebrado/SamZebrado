@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="用 32 只猫把固定通风测试声的频段强弱变成按键动作。">
+<title>猫猫播放器 · 整活</title><link rel="stylesheet" href="../../styles.css">
+<link rel="stylesheet" href="cat-band.css"><script defer src="cat-band.js"></script><script defer src="demo.js"></script>
+<style>body{background:#0e211d;color:#f1f2e7}.cat-page{max-width:950px;margin:auto;padding:2rem 1rem 3rem}.cat-page a{color:#c5eed1}.cat-page header{margin:0 0 1.25rem}.cat-page h1{font-size:clamp(2.3rem,7vw,4rem);line-height:1.15;margin:.5rem 0}.cat-page .eyebrow{color:#aed9ba;font-size:.9rem;letter-spacing:.12em}.cat-page .lede{max-width:40rem;color:#e0eadc}.cat-page footer{border:0;margin:1.2rem 0 0;padding:0;color:#c8d9ca}.cat-page footer p{margin:.45rem 0}</style>
+</head><body><main class="cat-page">
+<header><a href="../">← 返回整活</a><p class="eyebrow">声音可视化 / CAT PLAYER</p><h1>猫猫播放器</h1><p class="lede">声音一响，猫咪就开始按键。先放固定的通风测试声，再把猫咪数量和频段数分开调，看同一个声音怎么分给不同的猫。</p></header>
+<section class="cat-stage" aria-label="猫猫播放器演示">
+<div id="fixedCatControls" class="cat-controls">
+<button id="ventPlay" type="button">播放合成通风测试声</button><button id="ventStop" type="button" disabled>停止</button>
+<label>猫咪数 <input type="number" data-cat-count min="1" max="48" value="32" inputmode="numeric"></label>
+<label>频段数 <input type="number" data-band-count min="4" max="128" value="64" inputmode="numeric"></label>
+<label>切分 <select data-band-shape><option value="unequal">不等宽</option><option value="equal">等宽</option></select></label>
+</div>
+<canvas id="fixedCatCanvas" class="cat-canvas" role="img" aria-label="一个频段条和一队随声按键的猫咪"></canvas>
+<p class="cat-source" id="ventStatus" role="status">演示音源：程序合成的换气扇测试声，不是实地录音。</p>
+</section>
+<footer><p>频段从低到高分给猫的左右爪，一只爪可以管多段，频段不够时有些爪留空。声音越强，灯越亮，按得越深。</p>
+<p>只播这段固定示例，不读取麦克风，不提供上传或换音源入口。<a href="../visualizer/">回五音谱盘</a> · <a href="../slow-take/">到慢唱间</a> · <a href="https://github.com/SamZebrado/SamZebrado/tree/main/docs/playground/cat-player">查看开源代码</a></p></footer>
+</main></body></html>

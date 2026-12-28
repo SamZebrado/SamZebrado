@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),audioPlayer=$('player'),videoPlayer=$('videoPlayer'),canvas=$('viz'),s=$('status'), tonic=$('tonic'), c=canvas.getContext('2d');
 const {pitch,peaks,five,names,hz}=window.Pitch;
+const catView=window.CatBandView?new CatBandView.View($('catCanvas'),$('catControls')):null;
 let player=audioPlayer, ctx,analyser,bins,mediaNodes,videoSpec,videoBins,objectUrl,mode='wheel',trackName='',running=false,af=0,reading='mix',stems={backing:null,vocals:null},duo=null,duoOffset=0,duoStart=0,duoLength=0;
 names.forEach((n,i)=>{const o=document.createElement('option');o.value=i;o.textContent=n;tonic.append(o);});
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -159,8 +160,8 @@ function demo(root){
  for(let i=0;i<length;i++){const t=i/rate,j=Math.floor(t),u=t-j, f=hz(60+root+phrase[j]);const a=Math.min(1,u*42)*Math.min(1,(1-u)*23)*Math.exp(-2.9*u);const z=Math.sin(2*Math.PI*f*u)*.46+Math.sin(4*Math.PI*f*u)*.075;v.setInt16(44+i*2,z*a*32760,true);}
  return new Blob([buffer],{type:'audio/wav'});
 }
-function setMode(m){mode=m;$('wheelBtn').setAttribute('aria-pressed',String(m==='wheel'));$('fftBtn').setAttribute('aria-pressed',String(m==='fft'));redraw();}
-$('wheelBtn').onclick=()=>setMode('wheel');$('fftBtn').onclick=()=>setMode('fft');tonic.onchange=redraw;
+function setMode(m){mode=m;for(const [id,view] of [['wheelBtn','wheel'],['fftBtn','fft'],['catBtn','cat']])$(id).setAttribute('aria-pressed',String(m===view));$('drop').hidden=m==='cat';$('catPanel').hidden=m!=='cat';if(m!=='cat')catView?.draw(null,true);redraw();}
+$('wheelBtn').onclick=()=>setMode('wheel');$('fftBtn').onclick=()=>setMode('fft');$('catBtn').onclick=()=>setMode('cat');tonic.onchange=redraw;
 window.addEventListener('resize',redraw);
 function wheel(w,h,p){
  const cx=w/2,cy=h/2,R=Math.min(w,h)*.38,base=R*.19,inc=R*.13;
@@ -206,7 +207,7 @@ function redraw(){
   }else{analyser.getFloatFrequencyData(bins);p=peaks(bins,ctx.sampleRate/analyser.fftSize);}
  }
  canvas.dataset.peaks=String(p.length);canvas.dataset.backing=String(p.filter(x=>x.lane==='backing').length);canvas.dataset.vocals=String(p.filter(x=>x.lane==='vocals').length);
- if(mode==='wheel')wheel(w,h,p);else fft(w,h,p);
+ if(mode==='wheel')wheel(w,h,p);else if(mode==='fft')fft(w,h,p);else catView?.draw(running?(reading==='stems'?duo?.map(d=>d.node)||null:analyser):null, !running);
  if(running&&reading==='mix'&&player===videoPlayer&&seq!==Math.floor(player.currentTime*24)){collectSpectrogram();paintSpectrogram();}
  if(running)af=requestAnimationFrame(redraw);
 }

@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.cat-stage{background:#142623;border:1px solid #4a6257;border-radius:16px;overflow:hidden;min-width:0}
+.cat-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;padding:.75rem 1rem;color:#e3ecdf;background:#1c342c}
+.cat-controls label{display:inline-flex;align-items:center;gap:.3rem;font-size:.9rem}
+.cat-controls input,.cat-controls select,.cat-controls button{font:inherit;color:#f3f7ee;background:#254339;border:1px solid #799e89;border-radius:7px;padding:.35rem .5rem;max-width:100%}
+.cat-controls input{width:4.2em}.cat-controls button{cursor:pointer}.cat-controls button:disabled{opacity:.7;cursor:auto}.cat-controls :focus-visible{outline:2px solid #ffda93;outline-offset:3px}
+.cat-stage .cat-canvas{display:block;width:100%;height:clamp(260px,49vw,460px);min-height:0;margin:0}
+.cat-source{padding:.5rem 1rem;background:#1c342c;color:#d2e2d2;font-size:.875rem;line-height:1.5;margin:0}
+.cat-panel[hidden]{display:none!important}
+@media(max-width:480px){.cat-controls{padding:.65rem;gap:.5rem}.cat-controls label{font-size:.84rem}.cat-stage .cat-canvas{height:330px}}

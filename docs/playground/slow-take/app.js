@@ -4,6 +4,17 @@ const spectrum=new SpectrumViz($('spectrumCanvas'),$('spectrumClock'));
 const micSpectrum=new SpectrumViz($('micSpectrumCanvas'));
 const wheelTonic=$('wheelTonic');Pitch.names.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;wheelTonic.append(o);});wheelTonic.value=0;
 const studioWheel=new StudioWheel($('studioWheel'),wheelTonic);
+const studioCats=window.CatBandView?new CatBandView.View($('studioCatCanvas'),$('studioCatControls')):null;
+$('studioCatToggle').onclick=()=>{
+ const panel=$('studioCatPanel');panel.hidden=!panel.hidden;
+ $('studioCatToggle').setAttribute('aria-pressed',String(!panel.hidden));
+ studioCats?.draw(null,true);
+};
+function studioVis(t,analyser){
+ studioWheel.step(t);
+ if(!$('studioCatPanel').hidden)studioCats?.draw(analyser);
+}
+function resetStudioCats(){studioCats?.draw(null,true);}
 let systemAudio=null,offlineProject=null;
 const levels=()=>({voice:+$('voiceMix').value/100,back:+$('backMix').value/100});
 const MAX_KEPT=8,MAX_TEMP=2;let pendingTake=null;
@@ -130,14 +141,14 @@ function showSharedAudio(micAnalyser=null){
  $('melodyPanel').hidden=false;$('micState').hidden=!!micAnalyser;
  $('micState').textContent='开始录音后才会采集';
  studioWheel.bind(ctx,s.analyser,micAnalyser);
- spectrum.start(ctx,s.analyser,s.started,micSpectrum,micAnalyser,t=>studioWheel.step(t));
+ spectrum.start(ctx,s.analyser,s.started,micSpectrum,micAnalyser,t=>studioVis(t,s.analyser));
  refreshMelody();
 }
 function closeSystem(notify=true){
  const s=systemAudio;if(!s)return;
  systemAudio=null;s.share.close();s.input.disconnect();s.analyser.disconnect();s.silent.disconnect();
  if(run?.system){requestSystemStop(run);}
- else {spectrum.stop();studioWheel.paint([],0);}
+ else {spectrum.stop();studioWheel.paint([],0);}resetStudioCats();
  if(notify){
   $('fileInfo').textContent='共享音频已断开';setSystemStatus('共享已停止，保留的录音仍可回放和下载。');
   $('spectrumClock').textContent='共享已停止';$('melodyClock').textContent='共享已断开';
@@ -199,7 +210,7 @@ $('wholeTrack').onclick=()=>{$('from').value=0;$('to').value='';refreshMelody();
 function meter(starts,duration,p,micAnalyser){
  if(chartBound&&p)melody.start(ctx,starts,p.a/ctx.sampleRate,p.rate,duration);
  $('micState').textContent='开始录音后才会采集';$('micState').hidden=!!micAnalyser;
- studioWheel.bind(ctx,backingAnalyser,micAnalyser);spectrum.start(ctx,backingAnalyser,starts,micSpectrum,micAnalyser,t=>studioWheel.step(t));
+ studioWheel.bind(ctx,backingAnalyser,micAnalyser);spectrum.start(ctx,backingAnalyser,starts,micSpectrum,micAnalyser,t=>studioVis(t,backingAnalyser));
  clearInterval(tick);tick=setInterval(()=>{
   const elapsed=ctx.currentTime-starts;
   $('progress').value=Math.max(0,Math.min(1,elapsed/duration));
@@ -208,7 +219,7 @@ function meter(starts,duration,p,micAnalyser){
   $('cue').hidden=!active;if(active&&$('cue').textContent!==active.text)$('cue').textContent=active.text;
  },90);
 }
-function endMeter(value=0){melody.stop();spectrum.stop();if(!$('micState').hidden){$('spectrumClock').textContent='采集已停止';if(!$('micSpectrumCanvas').dataset.samples){$('micState').hidden=false;$('micState').textContent='没有采集麦克风';}}clearInterval(tick);$('progress').value=value;$('cue').hidden=true;}
+function endMeter(value=0){melody.stop();spectrum.stop();resetStudioCats();if(!$('micState').hidden){$('spectrumClock').textContent='采集已停止';if(!$('micSpectrumCanvas').dataset.samples){$('micState').hidden=false;$('micState').textContent='没有采集麦克风';}}clearInterval(tick);$('progress').value=value;$('cue').hidden=true;}
 $('preview').onclick=async()=>{
  state('loading');player.pause();say('正在准备不变调伴奏…');
  try{
